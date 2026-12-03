@@ -66,5 +66,13 @@ tags: [JT, M100]
           centerElement: true
           timeout: 60000
       - tapOn: Log In
+- extendedWaitUntil:
+    visible: '(?s)Not now|Tracking.*Tab 2.*'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: Not now
+    commands:
+      - tapOn: Not now
 - assertVisible: '(?s)Tracking.*Tab 2.*'
 - takeScreenshot: jt-08-login-success

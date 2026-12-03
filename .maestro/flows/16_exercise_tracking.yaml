@@ -12,7 +12,7 @@ tags: [M200, ExerciseTracking]
       text: Exercise
     direction: DOWN
 - tapOn: Exercise
-- assertVisible: '3 completed sessions · 2 days'
+- assertVisible: '(?s).*3 completed sessions.*2 days.*'
 - scrollUntilVisible:
     element:
       id: tracking-exercise-chart
@@ -23,7 +23,7 @@ tags: [M200, ExerciseTracking]
     point: '14%,50%'
 - assertVisible:
     id: chart-reading-details
-- assertVisible: '2 min 0 sec'
+- assertVisible: '(?s).*2 min 0 sec.*'
 - takeScreenshot: exercise-session-details
 - tapOn:
     id: tracking-exercise-chart
@@ -47,5 +47,5 @@ tags: [M200, ExerciseTracking]
 - tapOn:
     id: tracking-exercise-chart
     point: '97%,50%'
-- assertVisible: '2 completed sessions · 4.0 recorded minutes'
+- assertVisible: '(?s).*2 completed sessions.*4\.0 recorded minutes.*'
 - takeScreenshot: exercise-daily-total

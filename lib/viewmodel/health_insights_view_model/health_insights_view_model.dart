@@ -1,4 +1,10 @@
 import 'dart:typed_data';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_guidance_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/personal_context.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/risk_assessment_service/risk_assessment_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/suitability_service/suitability_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/report_explanation_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/entity/report_explanation.dart';
 import 'package:physical_treatment_and_health_support_system/core/utils/id_utils.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_insights_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/weekly_report_service.dart';
@@ -7,6 +13,7 @@ import 'package:physical_treatment_and_health_support_system/model/entity/diet_p
 import 'package:physical_treatment_and_health_support_system/model/entity/health_insights.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/meal_log.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/patient_treatment_plan.dart';
+import 'package:physical_treatment_and_health_support_system/model/entity/personalised_review.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/recovery_check_in.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/auth_repository/i_auth_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/biometric_repository/i_biometric_repository.dart';
@@ -14,6 +21,7 @@ import 'package:physical_treatment_and_health_support_system/model/repository/me
 import 'package:physical_treatment_and_health_support_system/model/repository/recovery_repository/i_recovery_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/treatment_repository/i_treatment_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/result.dart';
+import 'package:physical_treatment_and_health_support_system/shared_client/api_client/api_client.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/base_view_model.dart';
 
 class HealthInsightsViewModel extends BaseViewModel {
@@ -22,11 +30,15 @@ class HealthInsightsViewModel extends BaseViewModel {
   final IMealRepository _meals;
   final ITreatmentRepository _treatments;
   final IRecoveryRepository _recovery;
+  final RiskAssessmentService? risk;
   final DateTime Function() _now;
   int _request = 0;
   bool includeDemo = true, saving = false, exporting = false;
   late DateTime selectedWeek;
   HealthInsights? data;
+  GuidanceSession guidance = GuidanceSession();
+  final _personalCache = PersonalReviewCache();
+  PersonalReviewInput? _personalInput;
   List<PatientTreatmentPlan> plans = const [];
   HealthInsightsViewModel(
     this._auth,
@@ -35,10 +47,33 @@ class HealthInsightsViewModel extends BaseViewModel {
     this._treatments,
     this._recovery, {
     DateTime Function()? now,
+    this.risk,
   }) : _now = now ?? DateTime.now {
     selectedWeek = HealthInsightsService.monday(_now());
   }
   DateTime get today => HealthInsightsService.day(_now());
+  ReportExplanation explainWeek(HealthInsights d) =>
+      const ReportExplanationService().weekly(d);
+
+  ReportExplanation explainFact(HealthInsights d, InsightFact fact) =>
+      const ReportExplanationService().fact(d, fact);
+  ReportExplanation explainQuality(HealthInsights d) =>
+      const ReportExplanationService().quality(d);
+  ReportExplanation explainRecovery(RecoveryProgress p) =>
+      const ReportExplanationService().recovery(p);
+
+  Future<PersonalisedReview?>? personalisedReview(ApiClient? api) {
+    final now = _now();
+    final input = _personalInput?.forRequest(now);
+    if (api == null || input == null || isDisposed) return null;
+    return _personalCache.get(api, _auth, input, now);
+  }
+
+  void invalidatePersonalisedReview() {
+    _personalCache.invalidate();
+    notifyListeners();
+  }
+
   Future<void> setIncludeDemo(bool value) async {
     includeDemo = value;
     await load();
@@ -52,6 +87,10 @@ class HealthInsightsViewModel extends BaseViewModel {
     }
     final selected = selectedWeek, now = _now(), include = includeDemo;
     data = null;
+    _personalInput = null;
+    _personalCache.invalidate(reuseAccepted: true);
+    guidance.close();
+    guidance = GuidanceSession();
     plans = const [];
     setError(null);
     setLoading(true);
@@ -144,7 +183,20 @@ class HealthInsightsViewModel extends BaseViewModel {
         return;
       }
       plans = ownedPlans;
+      final profile = await risk?.retrieve();
+      if (isDisposed || generation != _request) return;
+      final latestAccount = (await _auth.currentAccount()).dataOrNull;
+      if (isDisposed || generation != _request) return;
+      if (latestAccount?.accountId != id ||
+          (profile?.dataOrNull != null &&
+              profile!.dataOrNull!.accountId != id)) {
+        setError('Your session changed. Open insights again.');
+        return;
+      }
       data = const HealthInsightsService().build(
+        context: profile?.dataOrNull == null
+            ? null
+            : DietContext.from(profile!.dataOrNull!),
         accountId: id,
         start: selected,
         now: now,
@@ -158,6 +210,20 @@ class HealthInsightsViewModel extends BaseViewModel {
         plansAvailable: planResult is Success,
         notices: notices.toSet().toList(),
         lastSync: sourceResult.dataOrNull?.lastSync,
+      );
+      _personalInput = PersonalContext.health(
+        accountId: id,
+        start: selected,
+        asOf: now,
+        evidenceUntil: until,
+        readings: readingResult.dataOrNull,
+        meals: mealResult.dataOrNull,
+        plans: treatmentResult is Success ? ownedPlans : null,
+        sessions: sessionResults.any((result) => result is Failure)
+            ? null
+            : sessions,
+        checkIns: recoveryResult.dataOrNull,
+        profile: profile?.dataOrNull,
       );
     } catch (_) {
       if (generation == _request && !isDisposed) {
@@ -248,8 +314,9 @@ class HealthInsightsViewModel extends BaseViewModel {
     }
   }
 
-  Future<Uint8List?> exportReport() async {
+  Future<Uint8List?> exportReport({ApiClient? api}) async {
     final snapshot = data;
+    final steps = guidance.acceptedSteps;
     if (snapshot == null || exporting) return null;
     exporting = true;
     notifyListeners();
@@ -259,7 +326,14 @@ class HealthInsightsViewModel extends BaseViewModel {
         setError('Your session changed.');
         return null;
       }
-      final result = await const WeeklyReportService().create(snapshot);
+      final review = api == null ? _personalCache.latest : await personalisedReview(api);
+      if (isDisposed || data != snapshot ||
+          (await _auth.currentAccount()).dataOrNull?.accountId != snapshot.accountId) return null;
+      final result = await const WeeklyReportService().create(
+        snapshot,
+        acceptedSteps: steps,
+        personalisedReview: review,
+      );
       final stillSignedIn =
           (await _auth.currentAccount()).dataOrNull?.accountId ==
           snapshot.accountId;
@@ -273,5 +347,12 @@ class HealthInsightsViewModel extends BaseViewModel {
       exporting = false;
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _personalCache.invalidate();
+    guidance.close();
+    super.dispose();
   }
 }

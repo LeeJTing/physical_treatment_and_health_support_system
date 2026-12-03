@@ -218,9 +218,19 @@ void main() {
         updatedAt: DateTime.now(),
       );
       await profiles.saveProfile(p, p.generateSafetyLimit());
-      for (var i = 0; i < 20; i++) {
+      for (var i = 0; i < 19; i++) {
         await readings.insert(bp(now.subtract(Duration(days: 20 - i)), 128, 82));
       }
+      await readings.insert(BiometricReading(
+        readingId: newId(),
+        accountId: accountId,
+        metricType: MetricType.bloodPressure,
+        primaryValue: 128,
+        secondaryValue: 82,
+        source: ReadingSource.imported,
+        sourceDevice: 'Presentation demo (synthetic)',
+        recordedAt: now.subtract(const Duration(days: 1)),
+      ));
       final paths = <String>[];
       Map<String, dynamic>? analyseBody;
       final api = ApiClient(
@@ -287,6 +297,9 @@ void main() {
       expect(summary, contains('stay about where it is'));
       expect(vm.forecastSummary(MetricType.bloodGlucose), isNull);
       expect(vm.forecasts[MetricType.bloodGlucose]!.insufficient, isTrue); // A1
+      expect(vm.explainForecast(MetricType.bloodGlucose).analysis, contains('0 of the 14 blood glucose readings'));
+      expect(vm.reportExplanation.suggestion, contains('high-severity alerts for blood pressure'));
+      expect(vm.includesSampleRecords, isTrue);
       expect(analysisRepo.forecasts.single.modelVersion, 'forecast-gbdt-1.0'); // FR400_007
       final HealthAnalysis a = vm.analysis!;
       expect(a.healthScore, 72);
@@ -340,6 +353,8 @@ void main() {
       await vm.loadAnalysis();
       expect(vm.analysis!.healthScore, 66);
       expect(vm.notice, Messages.analysisUnavailable);
+      expect(vm.reportExplanation.suggestion, contains('try refreshing'));
+      expect(vm.includesSampleRecords, isFalse);
     });
   });
 }

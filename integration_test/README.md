@@ -31,7 +31,33 @@ flutter build apk --debug -t tool/e2e_app.dart --dart-define=E2E_TESTING=true
 maestro --device '<device serial>' test .maestro --driver-host-port 7001 --format JUNIT --output build/e2e/maestro.xml
 ```
 
-`tool/e2e_app.dart` is the Maestro target. Do not use the normal `lib/main.dart` target for these flows. `E2E_TESTING=true` is required by both the demo composition and the Gradle package suffix. The ordinary 616-test suite remains `flutter test test`; device cases are counted separately.
+`tool/e2e_app.dart` is the Maestro target. Do not use the normal `lib/main.dart` target for these flows. `E2E_TESTING=true` is required by both the demo composition and the Gradle package suffix. Run the host suite with `flutter test test`. Device cases are counted separately.
+
+### Live Qwen guidance on Android
+
+`health_guidance_live_test.dart` opens the production Health Report, Weekly Report and Diet
+Review screens with disposable fixtures in the isolated app. The tests check a real HTTP 503
+and successful retry in Health Report, automatically requested steps for the selected week, and the checked portions
+shown in Diet Review. Only the guidance requests travel over USB. Successful cases save PNG evidence
+in the isolated app's cache.
+
+Run two FastAPI instances bound to `127.0.0.1` with `DEV_AUTH_BYPASS=true` and `WARMUP=false`
+in their test terminals. Start port `8170` with local Ollama on port `11434`, and port `8171`
+with `OLLAMA_API_BASE=http://127.0.0.1:8172`, where no service is listening. Forward
+`tcp:8170` and `tcp:8171` to the matching laptop ports with `adb reverse`.
+
+Build and verify the `.e2e` package using the procedure above. Use the same Dart defines
+when building and testing.
+
+```powershell
+flutter test integration_test/health_guidance_live_test.dart -d '<device serial>' --no-uninstall --dart-define=E2E_TESTING=true --dart-define=E2E_LIVE_HEALTH_GUIDANCE=true --reporter expanded
+```
+
+Use `integration_test/jt_regression_test.dart` with the same flags to include the diet,
+plan comparison, tracking graph, exercise tracking and health insights suites in the same build.
+For the full host suite, set `AI_SERVER_ROOT` to the `fyp-fastapi/ai_server` directory before
+running `flutter test test`. Set `FLUTTER_APP_ROOT` to this checkout when running the full
+FastAPI suite so both suites can verify their cross-repository contracts.
 
 ## Coverage
 

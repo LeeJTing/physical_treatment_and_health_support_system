@@ -44,7 +44,7 @@ class Routes {
   /// Address of the AI server on the laptop, with Test connection (Profile > AI server).
   static const String serverSettings = '/server-settings';
 
-  /// Today's and the weekly diet plan (UC900 A5, A6). Argument: PlanType.weekly for the week.
+  /// Open a plan by type, or pass a DateTime to look up a saved plan for that day.
   static const String dietPlan = '/diet-plan';
 
   /// Explicitly confirmed regeneration after an existing profile is updated.

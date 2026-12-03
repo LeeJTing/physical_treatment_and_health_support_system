@@ -138,6 +138,7 @@ class AppConstants {
   // ---- Jun Ting's modules: M200, M400, M700 (AI server endpoints, Table 4.2.4) ----
   static const String forecastPath = '/forecast';
   static const String analysePath = '/analyse';
+  static const String healthGuidancePath = '/health-guidance';
   static const String recognisePath = '/recognise';
   static const String planPath = '/plan';
   static const String alternativesPath = '/plan/alternatives';

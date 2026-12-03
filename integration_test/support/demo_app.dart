@@ -34,7 +34,10 @@ import 'package:physical_treatment_and_health_support_system/model/business_logi
 import 'demo_environment.dart';
 
 /// Composition for the actual production MainApp, with disposable test dependencies.
-Future<DemoEnvironment> startDemo({bool signedIn = true}) async {
+Future<DemoEnvironment> startDemo({
+  bool signedIn = true,
+  ApiClient Function(DemoEnvironment)? createApi,
+}) async {
   if (!kDebugMode || !const bool.fromEnvironment('E2E_TESTING')) {
     throw StateError('Use --dart-define=E2E_TESTING=true for this isolated test entry point.');
   }
@@ -51,7 +54,8 @@ Future<DemoEnvironment> startDemo({bool signedIn = true}) async {
   final analysisRepo = env.analysis;
   final foodRepo = env.foods;
   final mealRepo = env.meals;
-  final api = ApiClient(baseUrl: 'http://isolated.test', tokenProvider: () => 'e2e-token', httpClient: env.ai);
+  final api = createApi?.call(env) ??
+      ApiClient(baseUrl: 'http://isolated.test', tokenProvider: () => 'e2e-token', httpClient: env.ai);
   final localSettings = env.settings;
   final serverConnection = ServerConnectionService(api, localSettings, defaultAddress: 'http://isolated.test');
   final risk = RiskAssessmentService(authRepo, profileRepo);

@@ -47,7 +47,8 @@ enum _FutureDuration {
 class DietPlanView extends StatefulWidget {
   final PlanType type;
   final bool refreshForProfile;
-  const DietPlanView({super.key, required this.type, this.refreshForProfile = false});
+  final DateTime? savedDate;
+  const DietPlanView({super.key, required this.type, this.refreshForProfile = false, this.savedDate});
 
   @override
   State<DietPlanView> createState() => _DietPlanViewState();
@@ -65,6 +66,8 @@ class _DietPlanViewState extends State<DietPlanView> {
       final vm = context.read<DietPlanViewModel>();
       if (widget.refreshForProfile) {
         await vm.refreshAfterProfileChange();
+      } else if (widget.savedDate case final day?) {
+        await vm.openSavedDate(day);
       } else {
         await vm.load(widget.type);
       }

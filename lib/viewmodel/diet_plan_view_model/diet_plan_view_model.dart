@@ -214,6 +214,7 @@ class DietPlanViewModel extends BaseViewModel {
         _message = Messages.dbUnavailable;
         return false;
       }
+      if (chosen.dataOrNull case final saved?) type = saved.planType;
       _showSavedPlan(day, chosen.dataOrNull);
       return true;
     } finally {

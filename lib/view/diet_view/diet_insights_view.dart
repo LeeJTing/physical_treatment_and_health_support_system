@@ -2,8 +2,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
+import 'package:physical_treatment_and_health_support_system/core/routes/routes.dart';
 import 'package:physical_treatment_and_health_support_system/core/themes/design_tokens.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/personal_guidance_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/diet_insights.dart';
+import 'package:physical_treatment_and_health_support_system/shared_client/api_client/api_client.dart';
+import 'package:physical_treatment_and_health_support_system/view/common/personalised_review_panel.dart';
+import 'package:physical_treatment_and_health_support_system/view/common/suggested_next_steps.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/diet_insights_view_model/diet_insights_view_model.dart';
 import 'plan_comparison_panel.dart';
 
@@ -15,6 +20,7 @@ class DietInsightsView extends StatefulWidget {
 
 class _DietInsightsViewState extends State<DietInsightsView> {
   String _contributor = 'sodium_mg';
+  DateTime? _projectionDay;
   String _date(DateTime d) => DateFormat('d MMM').format(d);
   @override
   Widget build(BuildContext context) {
@@ -103,6 +109,8 @@ class _DietInsightsViewState extends State<DietInsightsView> {
                             'Your recorded week',
                             '${data.week.loggedDays} of ${data.week.elapsedDays} elapsed days have meal records. ${data.week.threeMealDays} ${data.week.threeMealDays == 1 ? 'day has' : 'days have'} all three main meals logged.',
                           ),
+                          _weeklyNextSteps(data, vm),
+                          const SizedBox(height: 12),
                           for (final notice in vm.notices)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 10),
@@ -316,6 +324,8 @@ class _DietInsightsViewState extends State<DietInsightsView> {
                     if (data.comparison case final comparison?)
                       PlanComparisonPanel(
                         report: comparison,
+                        foodGuidance: data.foodGuidance,
+                        guidanceSession: vm.guidance,
                         onRefresh: () => vm.load(),
                       )
                     else
@@ -339,6 +349,8 @@ class _DietInsightsViewState extends State<DietInsightsView> {
                             'The app requires at least 12 pairs across 7 days and variation in both measurements. These checks reduce misleading displays; they do not establish clinical validity.',
                             style: TextStyle(color: AppTokens.inkMuted),
                           ),
+                          const SizedBox(height: 12),
+                          _patternNextSteps(data, vm),
                         ],
                       ),
                     ),
@@ -353,6 +365,45 @@ class _DietInsightsViewState extends State<DietInsightsView> {
         ),
       ),
     );
+  }
+
+  Widget _weeklyNextSteps(DietInsights data, DietInsightsViewModel vm) {
+    final fallback = data.foodGuidance?.nextMealSuggestion ??
+        (data.week.loggedDays == 0
+            ? 'There are no meals to assess for this week.'
+            : 'The meals recorded this week do not support a specific portion change. Keep any food restrictions and portions agreed with your care team.');
+    return Builder(
+      builder: (context) {
+        final api = context.read<ApiClient?>();
+        final request = vm.personalisedReview(api, focusDate: _projectionDay);
+        return _card(PersonalisedReviewPanel(
+          request: request,
+          needsSecureServer: api != null && !PersonalGuidanceService.supportsAddress(api.baseUrl),
+          fallback: SuggestedNextSteps.steps(fallback: fallback),
+          onRetry: () => setState(vm.invalidatePersonalisedReview),
+          onSelectDay: (day) async {
+            final selected = await showDatePicker(
+              context: context, initialDate: day,
+              firstDate: data.week.start, lastDate: data.week.end,
+              helpText: 'Choose a projection day',
+            );
+            if (mounted && selected != null) setState(() => _projectionDay = selected);
+          },
+          onReviewPlan: (day) async {
+            await Navigator.of(context).pushNamed(Routes.dietPlan, arguments: day);
+            if (mounted) await vm.load();
+          },
+        ));
+      },
+    );
+  }
+
+  Widget _patternNextSteps(DietInsights data, DietInsightsViewModel vm) {
+    final pattern = data.patterns.where((p) => p.available).firstOrNull;
+    final message = pattern == null
+        ? 'The paired meals and readings do not show a dependable pattern yet. Use the food recommendations from Weekly review when planning your next meal. A single reading is too uncertain to justify cutting out a food.'
+        : 'Across ${pattern.distinctDays} days, the report could compare ${pattern.foodLabel.toLowerCase()} with ${pattern.readingLabel.toLowerCase()}. Before changing your diet because of a reading, discuss comparable meals with your care team, including the portion and when the reading was taken. Timing and other factors can affect this comparison.';
+    return _card(SuggestedNextSteps.steps(fallback: message));
   }
 
   Widget _heading(String title, String body) => Padding(
@@ -480,6 +531,7 @@ class _DietInsightsViewState extends State<DietInsightsView> {
             Text(p.foodLabel, style: const TextStyle(fontSize: 12)),
           ],
           ExpansionTile(
+            key: PageStorageKey<String>('diet-pattern-method-${p.title}'),
             tilePadding: EdgeInsets.zero,
             title: const Text('How records are paired'),
             children: [
