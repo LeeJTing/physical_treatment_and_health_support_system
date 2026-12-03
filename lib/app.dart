@@ -124,6 +124,16 @@ class MainApp extends StatelessWidget {
               const StartupView(), // uses the app-wide AuthViewModel
           Routes.home: (_) => const MainShell(),
           Routes.homeDiet: (_) => const MainShell(initialTab: MainShell.dietTab),
+          Routes.dietPlan: (context) {
+            final argument = ModalRoute.of(context)?.settings.arguments;
+            return ChangeNotifierProvider(
+              create: (c) => DietPlanViewModel(c.read(), c.read(), c.read(), c.read(), c.read(), null, c.read<LocalNotificationService>()),
+              child: DietPlanView(
+                type: argument is PlanType ? argument : PlanType.daily,
+                savedDate: argument is DateTime ? argument : null,
+              ),
+            );
+          },
           Routes.refreshDietPlans: (_) => ChangeNotifierProvider(
             create: (c) => DietPlanViewModel(c.read(), c.read(), c.read(), c.read(), c.read(), null, c.read<LocalNotificationService>()),
             child: const DietPlanView(type: PlanType.daily, refreshForProfile: true),

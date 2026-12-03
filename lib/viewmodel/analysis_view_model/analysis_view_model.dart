@@ -1,4 +1,5 @@
 import 'package:physical_treatment_and_health_support_system/core/constants/app_constants.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_insights_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/report_explanation_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/report_explanation.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/anomaly_detection_service/anomaly_detection_service.dart';
@@ -105,12 +106,23 @@ class AnalysisViewModel extends BaseViewModel {
   String? notice;
   bool loaded = false;
   bool running = false;
-  ReportExplanation get reportExplanation => const ReportExplanationService().health(analysis, anomalyHistory);
+  bool includesSampleRecords = false;
+  bool _analysisRefreshFailed = false;
+  ReportExplanation get reportExplanation => const ReportExplanationService().health(
+    analysis,
+    anomalyHistory,
+    refreshFailed: _analysisRefreshFailed,
+  );
   ReportExplanation explainRisk(ConditionRisk risk) => const ReportExplanationService().risk(risk);
   ReportExplanation explainForecast(MetricType metric) {
     final f = forecasts[metric];
-    return const ReportExplanationService().forecast(metric, f?.forecast,
-        stale: f?.stale ?? false, insufficient: f?.insufficient ?? true);
+    return const ReportExplanationService().forecast(
+      metric,
+      f?.forecast,
+      stale: f?.stale ?? false,
+      insufficient: f?.insufficient ?? true,
+      readingCount: f?.history.length,
+    );
   }
 
   /// Reads the stored analysis, or the last one if the service is down (FR400_039), then runs the
@@ -139,6 +151,7 @@ class AnalysisViewModel extends BaseViewModel {
       if (hist is Failure) {
         // E1: the cached forecasts and the last stored score.
         notice = Messages.healthRetrievalFailed;
+        _analysisRefreshFailed = true;
         for (final m in MetricType.values) {
           final f = (await _repo.latestForecast(id, m)).dataOrNull;
           forecasts[m] = MetricForecast(metric: m, history: const [], forecast: f, stale: f != null);
@@ -156,6 +169,8 @@ class AnalysisViewModel extends BaseViewModel {
           const <ActivityRecord>[];
       final meals = (await _meals.findMeals(id, now.subtract(const Duration(days: 30)), now)).dataOrNull ??
           const <MealLog>[];
+      includesSampleRecords = readings.any(HealthInsightsService.demoReading) ||
+          meals.any(HealthInsightsService.demoMeal) || sessions.any((s) => s.isDemo);
       final out = await _detector.analyse(
         accountId: id,
         profile: profile,
@@ -167,6 +182,7 @@ class AnalysisViewModel extends BaseViewModel {
       );
       final earlier = (await _repo.anomalies(id, now.subtract(const Duration(days: 30)), now)).dataOrNull ??
           const <AnomalyEvent>[];
+      _analysisRefreshFailed = out is Failure;
       if (out case Success(:final data)) {
         analysis = data.analysis;
         baselines = data.baselines;

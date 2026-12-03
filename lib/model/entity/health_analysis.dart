@@ -32,6 +32,7 @@ class ConditionRisk {
 
   /// Why it is withheld (M9: "A risk indication for [condition] needs [metric] readings.").
   final String? message;
+  final MetricType? requiredMetric;
 
   const ConditionRisk({
     required this.conditionCode,
@@ -40,6 +41,7 @@ class ConditionRisk {
     this.withheld = false,
     this.topFactors = const [],
     this.message,
+    this.requiredMetric,
   });
 }
 
@@ -122,6 +124,9 @@ class HealthAnalysis {
             topFactors: ((e.value['top_factors'] as List?) ?? const [])
                 .cast<String>(),
             message: e.value['message'] as String?,
+            requiredMetric: MetricType.values
+                .where((metric) => metric.db == e.value['needs'])
+                .firstOrNull,
           ),
     ];
   }
@@ -155,7 +160,9 @@ class HealthAnalysis {
     conditionRisks: j['condition_risks'] == null
         ? null
         : Map<String, dynamic>.from(j['condition_risks'] as Map),
-    periodComparison: PeriodComparison.fromDb(j['period_comparison'] as String?),
+    periodComparison: PeriodComparison.fromDb(
+      j['period_comparison'] as String?,
+    ),
     summaryText: j['summary_text'] as String?,
     modelVersion: j['model_version'] as String,
   );

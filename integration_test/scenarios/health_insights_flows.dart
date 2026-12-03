@@ -30,7 +30,7 @@ void runHealthInsightsFlows({
   }
 
   testWidgets(
-    'insights timeline selection, zoom, evidence navigation and demo exclusion',
+    'insights timeline selection, zoom, evidence navigation and saved sample data',
     (t) async {
       await viewport(t);
       final f = (await t.runAsync(HealthInsightsFixture.create))!;
@@ -101,10 +101,8 @@ void runHealthInsightsFlows({
       await tab(t, 'Data quality');
       expect(find.text('Understand your data'), findsOneWidget);
       await capture?.call(t, 'data-quality');
-      await t.tap(find.byType(Switch).first);
-      await t.pumpAndSettle();
-      expect(f.vm.includeDemo, isFalse);
-      expect(f.vm.data!.readings.length, 11);
+      expect(find.text('Include presentation data'), findsNothing);
+      expect(f.vm.data!.readings.length, 12);
       expect(t.takeException(), isNull);
     },
   );

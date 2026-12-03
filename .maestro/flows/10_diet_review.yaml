@@ -11,16 +11,18 @@ tags: [ACD, M700]
     element:
       text: '(?s).*Diet review.*'
     direction: DOWN
+    centerElement: true
 - tapOn: '(?s).*Diet review.*'
-- assertVisible: Your recorded week
+- assertVisible: '(?s).*Your recorded week.*'
 - assertVisible: '(?s).*[1-7] of.*elapsed days.*'
 - takeScreenshot: acd-weekly-review
-- tapOn: Meal & readings
-- assertVisible: Patterns in your records
+- tapOn: '(?s)Meal & readings.*'
+- assertVisible: '(?s).*Patterns in your records.*'
 - assertVisible: '(?s).*Rank association:.*'
 - takeScreenshot: acd-post-meal-pattern
 - scrollUntilVisible:
     element:
-      text: Recorded sodium and next-morning pressure
+      text: '(?s).*Recorded sodium and next-morning pressure.*'
     direction: DOWN
+    centerElement: true
 - takeScreenshot: acd-next-morning-pressure

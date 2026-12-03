@@ -114,6 +114,7 @@ class DietFoodGuidanceService {
                   foodName: food.foodName,
                   slot: slot,
                   kind: FoodGuidanceKind.replace,
+                  focus: FoodGuidanceFocus.suitability,
                   loggedG: grams,
                   suggestedG: 0,
                   summary: verdicts.first.reasonText,
@@ -135,6 +136,11 @@ class DietFoodGuidanceService {
                   foodName: food.foodName,
                   slot: slot,
                   kind: FoodGuidanceKind.reduce,
+                  focus: sodiumHigh
+                      ? FoodGuidanceFocus.sodium
+                      : sugarHigh
+                      ? FoodGuidanceFocus.sugar
+                      : FoodGuidanceFocus.energy,
                   loggedG: grams,
                   suggestedG: planned.plannedG,
                   summary: _saving(cut),
@@ -154,6 +160,11 @@ class DietFoodGuidanceService {
                   foodName: food.foodName,
                   slot: slot,
                   kind: FoodGuidanceKind.reduce,
+                  focus:
+                      sodiumHigh &&
+                          nutrients.sodiumMg >= context.dailySodiumMg * .2
+                      ? FoodGuidanceFocus.sodium
+                      : FoodGuidanceFocus.sugar,
                   loggedG: grams,
                   suggestedG: grams * .75,
                   summary:
@@ -237,6 +248,11 @@ class DietFoodGuidanceService {
                 foodName: f.name,
                 slot: meal.slot,
                 kind: FoodGuidanceKind.restore,
+                focus: extra.fibreG >= .5
+                    ? FoodGuidanceFocus.fibre
+                    : delta.proteinG >= 2
+                    ? FoodGuidanceFocus.protein
+                    : FoodGuidanceFocus.calcium,
                 loggedG: f.loggedG,
                 suggestedG: f.plannedG,
                 summary:
@@ -281,9 +297,10 @@ class DietFoodGuidanceService {
     final priorities = [
       for (final g in sorted.take(6))
         WeeklyFoodPriority(
-          '${g.first.$2.label}: ${g.first.$2.foodName} (${g.first.$2.slot.label.toLowerCase()})',
-          '${g.length} recorded meal${g.length == 1 ? '' : 's'} across ${g.map((e) => e.$1).toSet().length} days. ${g.first.$2.kind == FoodGuidanceKind.restore ? 'Restore' : 'Reduce / replace'} ${FoodGuidanceAction.grams(g.fold(0.0, (v, e) => v + (e.$2.suggestedG - e.$2.loggedG).abs()))} g in total across these occurrences. Example: ${g.first.$2.portion}. ${g.first.$2.summary} Review each day for its own portion.',
+          g.first.$2, g.first.$1,
           g.map((e) => e.$1).toSet().toList()..sort(),
+          g.length,
+          g.fold<double>(0, (total, entry) => total + (entry.$2.suggestedG - entry.$2.loggedG).abs()),
         ),
     ];
     return DietFoodGuidance(
@@ -293,8 +310,15 @@ class DietFoodGuidanceService {
     );
   }
 
-  static String _saving(Nutrients n, {bool sentence = true}) =>
-      '${sentence ? 'Estimated reduction: ' : ''}${n.energyKcal.round()} kcal, ${n.sodiumMg.round()} mg sodium and ${n.sugarG.toStringAsFixed(1)} g free sugars.';
+  static String _saving(Nutrients n, {bool sentence = true}) {
+    final changes = [
+      if (n.energyKcal.round() > 0) '${n.energyKcal.round()} kcal',
+      if (n.sodiumMg.round() > 0) '${n.sodiumMg.round()} mg sodium',
+      if (n.sugarG >= 0.05) '${n.sugarG.toStringAsFixed(1)} g free sugars',
+    ];
+    if (changes.isEmpty) return 'A change below the displayed precision.';
+    return '${sentence ? 'Estimated reduction: ' : ''}${changes.join(', ')}.';
+  }
   static String _limit(ComparisonDay d, DietContext c) {
     final parts = <String>[
       if (d.logged.sodiumMg > c.dailySodiumMg)

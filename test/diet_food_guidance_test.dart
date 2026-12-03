@@ -1,6 +1,13 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/diet_insights_service/diet_food_guidance_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/diet_insights_service/plan_comparison_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_guidance_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/suitability_service/suitability_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/diet_food_guidance.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/diet_plan.dart';
@@ -9,6 +16,8 @@ import 'package:physical_treatment_and_health_support_system/model/entity/food_i
 import 'package:physical_treatment_and_health_support_system/model/entity/lookups.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/meal_log.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/safety_limit.dart';
+import 'package:physical_treatment_and_health_support_system/shared_client/api_client/api_client.dart';
+import 'package:physical_treatment_and_health_support_system/view/common/diet_food_guidance.dart';
 import '../integration_test/support/plan_comparison_fixture.dart';
 
 void main() {
@@ -122,12 +131,122 @@ void main() {
     final r = build([meal(0), meal(1)], ctx: context());
     final p = r.priorities.firstWhere((p) => p.title.contains('Tofu'));
     expect(p.dates, [start, start.add(const Duration(days: 1))]);
-    expect(p.detail, contains('2 recorded meals across 2 days'));
-    expect(p.detail, contains('200 g in total'));
-    expect(p.detail, contains('8.0 g protein'));
+    expect(p.coverage, contains('2 recorded meals across 2 days'));
+    expect(p.weeklyDifference, contains('200 g in total'));
+    expect(p.example.summary, contains('8.0 g protein'));
     expect(r.days[2].actions, isEmpty);
     expect(r.days[2].conclusion, contains('Intake is unknown'));
   });
+
+  testWidgets(
+    'diet AI selects reviewed portions and preserves a conditional swap',
+    (tester) async {
+      final guidance = build([meal(0), meal(1)], ctx: context());
+      final session = GuidanceSession();
+      addTearDown(session.close);
+      var calls = 0;
+      final api = ApiClient(
+        baseUrl: 'http://isolated.test',
+        tokenProvider: () => 'fixture',
+        httpClient: MockClient((request) async {
+          expect(request.url.path, '/health-guidance/diet');
+          final days = calls == 0 ? 2 : 1;
+          expect(jsonDecode(request.body), {
+            'choices': [
+              {'kind': 'restore', 'focus': 'protein', 'days': days},
+              {'kind': 'replace', 'focus': 'suitability', 'days': days},
+            ],
+          });
+          return http.Response(
+            jsonEncode({
+              'selected_indices': [1, 0],
+              'selection_confidence': calls++ == 0 ? 0.79 : 0.94,
+            }),
+            200,
+          );
+        }),
+      );
+      Future<void> open(DateTime? day) => tester.pumpWidget(
+        Provider<ApiClient>.value(
+          value: api,
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: DietFoodGuidanceBody(
+                  guidance,
+                  selectedDay: day,
+                  guidanceSession: session,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await open(null);
+      await tester.pumpAndSettle();
+      expect(find.text('AI suggested next steps'), findsNothing);
+      expect(find.text('Suggested next steps'), findsOneWidget);
+      expect(find.text('Weekly priorities'), findsOneWidget);
+      expect(find.text('What to eat more of'), findsOneWidget);
+      expect(find.text('What to eat less of or replace'), findsOneWidget);
+      expect(
+        find.textContaining('Only if replacing the 250 g Teh tarik'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Tofu — 0 g logged; review 100 g'),
+        findsWidgets,
+      );
+
+      await open(start);
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('AI suggested next steps'), findsOneWidget);
+      await open(null);
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('Suggested next steps'), findsOneWidget);
+    },
+  );
+  testWidgets('weekly food card separates a dinner portion from its meal evidence', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 780);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final day = DateTime(2026, 11, 30);
+    const action = FoodGuidanceAction(foodKey: 'mixed_veg', foodName: 'Stir-fried mixed vegetables',
+      slot: MealSlot.dinner, kind: FoodGuidanceKind.reduce, focus: FoodGuidanceFocus.sodium,
+      loggedG: 272.6, suggestedG: 188, summary: 'Estimated reduction: 63 kcal, 119 mg sodium.',
+      reason: 'Return toward the saved dinner portion.');
+    final guidance = DietFoodGuidance('Based on recorded portions.', [], [
+      WeeklyFoodPriority(action, day, [day], 1, 84.6),
+    ]);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ListView(
+      key: const PageStorageKey('weekly-review-regression'),
+      controller: scroll,
+      padding: const EdgeInsets.all(16),
+      children: [const SizedBox(height: 1800), DietFoodGuidanceBody(guidance),
+        const SizedBox(height: 1800)],
+    ))));
+    scroll.jumpTo(1800);
+    await tester.pumpAndSettle();
+    for (final label in ['Stir-fried mixed vegetables', 'Dinner · 30 Nov', 'Recorded',
+      '272.6 g', 'Suggested portion', '188 g', '1 recorded meal across 1 day', action.summary]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('Supporting meals'));
+    await tester.pumpAndSettle();
+    expect(find.text('30 Nov'), findsOneWidget);
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    scroll.jumpTo(1800);
+    await tester.pumpAndSettle();
+    expect(find.text('30 Nov'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('changed restrictions reject an old planned food', () {
     final r = build([meal(0, sweet: false)], ctx: context(restricted: true));
     expect(

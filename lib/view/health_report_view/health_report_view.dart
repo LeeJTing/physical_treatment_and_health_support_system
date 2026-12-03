@@ -11,6 +11,7 @@ import 'package:physical_treatment_and_health_support_system/model/entity/health
 import 'package:physical_treatment_and_health_support_system/view/common/trend_chart.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/user_guide.dart';
 import 'package:physical_treatment_and_health_support_system/view/health_report_view/high_alert_view.dart';
+import 'package:physical_treatment_and_health_support_system/view/health_report_view/health_report_step_help.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/analysis_view_model/analysis_view_model.dart';
 
 /// Health Report (UC600; Table 4.58; Figma "Health Report"): the Health Score with its band, its
@@ -44,6 +45,8 @@ class _HealthReportViewState extends State<HealthReportView> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<AnalysisViewModel>();
+    final explanation = vm.reportExplanation;
+    final topic = explanation.actions.firstOrNull?.guidanceTopic;
     return Scaffold(
       backgroundColor: AppTokens.screenBackground,
       appBar: AppBar(
@@ -81,10 +84,19 @@ class _HealthReportViewState extends State<HealthReportView> {
                   ),
                   if (vm.running) const _Updating(),
                   if (vm.notice != null) _Notice(vm.notice!),
+                  if (vm.includesSampleRecords)
+                    const _Notice('This report includes sample records as well as any personal entries in its date range.'),
                   _ScoreCard(analysis: vm.analysis, comparison: vm.analysis?.periodComparison),
                   const SizedBox(height: 12),
                   _card(
-                    ReportExplanationBody(vm.reportExplanation),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ReportExplanationBody(explanation),
+                        if (vm.loaded && !vm.running && topic != null)
+                          HealthReportStepHelp(key: ValueKey(topic), topic: topic),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 12),
                   _scoreTrend(vm),

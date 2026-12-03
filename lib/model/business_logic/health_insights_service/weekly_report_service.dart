@@ -4,12 +4,17 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/report_explanation_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/health_insights.dart';
+import 'package:physical_treatment_and_health_support_system/model/entity/personalised_review.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/report_explanation.dart';
 import 'package:physical_treatment_and_health_support_system/model/result.dart';
 
 class WeeklyReportService {
   const WeeklyReportService();
-  Future<Result<Uint8List>> create(HealthInsights data) => guard(() async {
+  Future<Result<Uint8List>> create(
+    HealthInsights data, {
+    Map<ReportGuidanceTopic, List<String>> acceptedSteps = const {},
+    PersonalisedReview? personalisedReview,
+  }) => guard(() async {
     final doc = pw.Document(
       title: 'HealthGuide weekly progress report',
       author: 'HealthGuide',
@@ -38,23 +43,34 @@ class WeeklyReportService {
       String title,
       ReportExplanation e, {
       List<DateTime> evidenceDays = const [],
-    }) => [
-      pw.Inseparable(
-        child: pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            heading(title),
-            text('Conclusion: ${e.conclusion}'),
-            text('Analysis: ${e.analysis}'),
-            text('Suggested next step: ${e.suggestion}'),
-            if (evidenceDays.isNotEmpty)
-              text(
-                'Evidence dates: ${evidenceDays.map((d) => DateFormat('d MMM').format(d)).join(', ')}',
-              ),
-          ],
+      bool showSteps = true,
+    }) {
+      final steps = acceptedSteps[e.guidanceTopic];
+      return [
+        pw.Inseparable(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              heading(title),
+              text('Conclusion: ${e.conclusion}'),
+              text('Analysis: ${e.analysis}'),
+              if (showSteps && steps == null)
+                text('Suggested next steps: ${e.suggestion}')
+              else if (showSteps && steps != null) ...[
+                heading('AI suggested next steps'),
+                for (final (index, step) in steps.indexed)
+                  text('${index + 1}. $step'),
+              ],
+              if (evidenceDays.isNotEmpty)
+                text(
+                  'Evidence dates: ${evidenceDays.map((d) => DateFormat('d MMM').format(d)).join(', ')}',
+                ),
+            ],
+          ),
         ),
-      ),
-    ];
+      ];
+    }
+
     pw.Widget footer(pw.Context c) => pw.Padding(
       padding: const pw.EdgeInsets.only(top: 12),
       child: pw.Row(
@@ -101,9 +117,34 @@ class WeeklyReportService {
                 : 'Presentation data excluded or none found in the loaded history.',
           ),
           ...data.notices.map((n) => text('Data notice: $n')),
+          if (personalisedReview case final review?) ...[
+            heading(review.usesAi ? 'AI suggested next steps' : 'Personalised next steps'),
+            text('Reviewed ${DateFormat('d MMM yyyy, HH:mm').format(review.generatedAt)}'),
+            if (review.warning case final warning?) text(warning),
+            text(review.summary),
+            for (final insight in review.insights)
+              pw.Inseparable(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    heading('${insight.title} (${insight.priority.name})'),
+                    text(insight.situation),
+                    text(insight.reason),
+                    for (final action in insight.actions) text(action),
+                    text('Potential benefit: ${insight.benefit}'),
+                    text('When: ${insight.timeframe}'),
+                    text('How to monitor: ${insight.monitoring}'),
+                    for (final precaution in insight.precautions) text(precaution),
+                  ],
+                ),
+              ),
+            for (final progress in review.progress) text(progress),
+            for (final missing in review.missing) text(missing),
+          ],
           ...explain(
             'Weekly conclusion and next steps',
             explanations.weekly(data),
+            showSteps: personalisedReview == null,
           ),
           if (data.foodGuidance case final guidance?) ...[
             heading('Weekly food priorities'),
@@ -118,7 +159,11 @@ class WeeklyReportService {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     heading(p.title),
-                    text(p.detail),
+                    text('${p.example.slot.label} · ${p.coverage}'),
+                    text('Example on ${DateFormat('d MMM').format(p.exampleDate)}: ${p.example.loggedG.toStringAsFixed(p.example.loggedG % 1 == 0 ? 0 : 1)} g recorded. Suggested: ${p.suggestedPortion}.'),
+                    text(p.example.summary),
+                    if (p.mealCount > 1) text('Portion difference: ${p.weeklyDifference}.'),
+
                     text(
                       'Evidence: ${p.dates.map((d) => DateFormat('d MMM').format(d)).join(', ')}',
                     ),

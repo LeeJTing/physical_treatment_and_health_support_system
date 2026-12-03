@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_guidance_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/diet_food_guidance.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/diet_food_guidance.dart';
 import 'package:flutter/material.dart';
@@ -11,11 +12,13 @@ import 'package:physical_treatment_and_health_support_system/model/entity/plan_c
 class PlanComparisonPanel extends StatefulWidget {
   final PlanComparisonReport report;
   final DietFoodGuidance? foodGuidance;
+  final GuidanceSession? guidanceSession;
   final Future<void> Function() onRefresh;
   const PlanComparisonPanel({
     super.key,
     required this.report,
     this.foodGuidance,
+    this.guidanceSession,
     required this.onRefresh,
   });
   @override
@@ -355,7 +358,13 @@ class _PlanComparisonPanelState extends State<PlanComparisonPanel> {
             'Open a meal to compare foods, portions and nutrients.',
           ),
           if (widget.foodGuidance case final guidance?)
-            _card(DietFoodGuidanceBody(guidance, selectedDay: _selected)),
+            _card(
+              DietFoodGuidanceBody(
+                guidance,
+                selectedDay: _selected,
+                guidanceSession: widget.guidanceSession,
+              ),
+            ),
           if (_selected != null)
             Row(
               children: [

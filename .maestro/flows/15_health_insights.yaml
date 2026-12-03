@@ -8,19 +8,19 @@ tags: [M400, M700, HealthInsights]
     permissions:
       all: deny
 - assertVisible: Health insights
-- assertVisible: Include presentation data
+- assertNotVisible: Include presentation data
 - takeScreenshot: insights-timeline
-- tapOn: Weekly report
-- assertVisible: 14 meals compared
+- tapOn: '(?s)Weekly report.*Tab 2.*'
+- assertVisible: '(?s).*14 meals compared.*'
 - assertVisible: Export / print PDF
 - takeScreenshot: insights-weekly-report
-- tapOn: Data quality
-- assertVisible: Understand your data
+- tapOn: '(?s)Data quality.*Tab 3.*'
+- assertVisible: '(?s).*Understand your data.*'
 - takeScreenshot: insights-data-quality
-- tapOn: Recovery
-- assertVisible: How recovery feels
-- tapOn: Add recovery check-in
+- tapOn: '(?s)Recovery.*Tab 4.*'
+- assertVisible: '(?s).*How recovery feels.*'
+- tapOn: '(?s).*Add recovery check-in.*'
 - assertVisible: Save check-in
 - takeScreenshot: insights-recovery-check-in
 - tapOn: Save check-in
-- assertVisible: How recovery feels
+- assertVisible: '(?s).*How recovery feels.*'

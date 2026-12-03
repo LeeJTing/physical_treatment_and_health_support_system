@@ -398,6 +398,22 @@ void runDietFeatureTests({
       expect(find.textContaining('(Spearman)'), findsWidgets);
       expect(t.takeException(), isNull);
       await capture?.call(t, 'D01-meal-reading-pattern');
+
+      final patterns = find.byKey(const PageStorageKey('diet-health-patterns'));
+      await t.drag(patterns, const Offset(0, -500));
+      await t.pumpAndSettle();
+      final scrollable = find.descendant(
+        of: patterns,
+        matching: find.byType(Scrollable),
+      );
+      final offset = t.state<ScrollableState>(scrollable).position.pixels;
+      expect(offset, greaterThan(0));
+      await t.tap(find.text('Weekly review'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Meal & readings'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(t.state<ScrollableState>(scrollable).position.pixels, offset);
     },
   );
 

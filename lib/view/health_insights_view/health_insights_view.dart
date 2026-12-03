@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/personal_guidance_service.dart';
+import 'package:physical_treatment_and_health_support_system/view/common/personalised_review_panel.dart';
+import 'package:physical_treatment_and_health_support_system/view/common/suggested_next_steps.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/insights_surface.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/diet_food_guidance.dart';
 import 'package:intl/intl.dart';
@@ -8,6 +11,8 @@ import 'package:physical_treatment_and_health_support_system/core/themes/design_
 import 'package:physical_treatment_and_health_support_system/model/entity/enums.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/health_insights.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/recovery_check_in.dart';
+import 'package:physical_treatment_and_health_support_system/model/entity/report_explanation.dart';
+import 'package:physical_treatment_and_health_support_system/shared_client/api_client/api_client.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/trend_chart.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/report_explanation.dart';
 import 'package:physical_treatment_and_health_support_system/view/health_insights_view/health_timeline.dart';
@@ -80,6 +85,10 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
     padding: const EdgeInsets.all(AppTokens.gutter),
     children: children,
   );
+  Widget reportExplanation(
+    HealthInsightsViewModel vm,
+    ReportExplanation explanation,
+  ) => ReportExplanationBody(explanation, automaticGuidance: true);
   Future<void> chooseWeek(HealthInsightsViewModel vm) async {
     final picked = await showDatePicker(
       context: context,
@@ -93,7 +102,7 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
 
   Future<void> export(HealthInsightsViewModel vm) async {
     final start = vm.data?.start;
-    final bytes = await vm.exportReport();
+    final bytes = await vm.exportReport(api: context.read<ApiClient?>());
     if (bytes == null || !mounted) return;
     try {
       await Printing.layoutPdf(
@@ -232,18 +241,6 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
                   ],
                 ),
               ),
-              SwitchListTile(
-                dense: true,
-                key: const ValueKey('include-presentation-data'),
-                title: const Text('Include presentation data'),
-                subtitle: Text(
-                  data == null
-                      ? 'Applies to these insights and the exported PDF.'
-                      : '${data.demoCount} synthetic records in loaded history. Filter applies here and in this PDF.',
-                ),
-                value: vm.includeDemo,
-                onChanged: vm.isLoading ? null : vm.setIncludeDemo,
-              ),
               if (vm.isLoading) const LinearProgressIndicator(),
               if (vm.errorMessage != null)
                 Padding(
@@ -303,11 +300,7 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
               .toList();
     return list([
       if (d.includesDemo && d.demoCount > 0)
-        card(
-          note(
-            'Presentation data is included. Synthetic records are labelled Demo.',
-          ),
-        ),
+        card(note('Sample records are marked Demo.')),
       SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
@@ -408,108 +401,129 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
     ]);
   }
 
-  Widget weekly(HealthInsights d, HealthInsightsViewModel vm) => list([
-    card(
-      Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            title('Your week, explained'),
-            Text(
-              '${d.comparison.compared.length} meals compared',
-              style: const TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                color: AppTokens.brandDeep,
+  Widget weekly(HealthInsights d, HealthInsightsViewModel vm) {
+    final explanation = vm.explainWeek(d);
+    return list([
+      card(
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title('Your week, explained'),
+              Text(
+                '${d.comparison.compared.length} meals compared',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: AppTokens.brandDeep,
+                ),
               ),
-            ),
-            note(
-              '${d.loggedDays}/${d.elapsedDays} elapsed days logged · ${d.sessions.length} completed exercise sessions',
-            ),
-            if (d.includesDemo && d.demoCount > 0)
               note(
-                'Includes synthetic presentation data. This is a demonstration report.',
+                '${d.loggedDays}/${d.elapsedDays} elapsed days logged · ${d.sessions.length} completed exercise sessions',
               ),
-            FilledButton.icon(
-              onPressed: vm.exporting ? null : () => export(vm),
-              icon: const Icon(Icons.picture_as_pdf),
-              label: const Text('Export / print PDF'),
-            ),
-          ],
-        ),
-      ),
-    ),
-    for (final notice in d.notices) card(note(notice)),
-    card(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          title('Weekly conclusion and next steps'),
-          ReportExplanationBody(vm.explainWeek(d)),
-        ],
-      ),
-    ),
-    if (d.foodGuidance case final guidance?)
-      card(DietFoodGuidanceBody(guidance)),
-    card(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          title('Plan and recorded energy'),
-          TrendChart(
-            unit: 'kcal',
-            inspectable: true,
-            zoomable: true,
-            interactionId: 'weekly-insights-energy',
-            series: [
-              ChartSeries('Saved plan', [
-                for (final day in d.comparison.days)
-                  if (day.hasPlan) ChartPoint(day.date, day.planned.energyKcal),
-              ], const Color(0xFF4775B0)),
-              ChartSeries('Recorded food', [
-                for (final day in d.comparison.days)
-                  if (day.hasLogs) ChartPoint(day.date, day.logged.energyKcal),
-              ], AppTokens.brandDeep),
+              if (d.includesDemo && d.demoCount > 0)
+                note(
+                  'Includes synthetic presentation data. This is a demonstration report.',
+                ),
+              FilledButton.icon(
+                onPressed: vm.exporting ? null : () => export(vm),
+                icon: const Icon(Icons.picture_as_pdf),
+                label: const Text('Export / print PDF'),
+              ),
             ],
           ),
-          note(
-            'No log remains unknown. Partial days can understate intake. Saved plans created later are reference only.',
-          ),
-        ],
+        ),
       ),
-    ),
-    for (final fact in d.facts)
+      for (final notice in d.notices) card(note(notice)),
       card(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            title(fact.title),
-            ReportExplanationBody(vm.explainFact(d, fact)),
-            if (fact.evidenceDays.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              const Text('View supporting records'),
-              Wrap(
-                spacing: 7,
-                children: [
-                  for (final day in fact.evidenceDays.take(7))
-                    ActionChip(
-                      label: Text(DateFormat('d MMM').format(day)),
-                      onPressed: () => evidence(day),
-                    ),
-                ],
-              ),
-            ],
+            title('Weekly conclusion and next steps'),
+            KeyedSubtree(
+              key: const ValueKey('weekly-conclusion'),
+              child: Builder(builder: (context) {
+                final api = context.read<ApiClient?>();
+                final request = vm.personalisedReview(api);
+                return ReportExplanationBody(
+                  explanation,
+                  suggestion: PersonalisedReviewPanel(
+                    request: request,
+                    needsSecureServer: api != null && !PersonalGuidanceService.supportsAddress(api.baseUrl),
+                    onRetry: () => setState(vm.invalidatePersonalisedReview),
+                    fallback: SuggestedNextSteps.steps(fallback: explanation.suggestion),
+                  ),
+                );
+              }),
+            ),
           ],
         ),
       ),
-    card(
-      note(
-        'These summaries are calculated from your saved records on the device. Associations do not establish cause and effect, and the report does not diagnose conditions or change treatment.',
+      if (d.foodGuidance case final guidance?)
+        card(DietFoodGuidanceBody(guidance)),
+      card(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            title('Plan and recorded energy'),
+            TrendChart(
+              unit: 'kcal',
+              inspectable: true,
+              zoomable: true,
+              interactionId: 'weekly-insights-energy',
+              series: [
+                ChartSeries('Saved plan', [
+                  for (final day in d.comparison.days)
+                    if (day.hasPlan)
+                      ChartPoint(day.date, day.planned.energyKcal),
+                ], const Color(0xFF4775B0)),
+                ChartSeries('Recorded food', [
+                  for (final day in d.comparison.days)
+                    if (day.hasLogs)
+                      ChartPoint(day.date, day.logged.energyKcal),
+                ], AppTokens.brandDeep),
+              ],
+            ),
+            note(
+              'No log remains unknown. Partial days can understate intake. Saved plans created later are reference only.',
+            ),
+          ],
+        ),
       ),
-    ),
-  ]);
+      for (final fact in d.facts)
+        card(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              title(fact.title),
+              reportExplanation(vm, vm.explainFact(d, fact)),
+              if (fact.evidenceDays.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const Text('View supporting records'),
+                Wrap(
+                  spacing: 7,
+                  children: [
+                    for (final day in fact.evidenceDays.take(7))
+                      ActionChip(
+                        label: Text(DateFormat('d MMM').format(day)),
+                        onPressed: () => evidence(day),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      card(
+        note(
+          'These summaries are calculated from your saved records on the device. Associations do not establish cause and effect, and the report does not diagnose conditions or change treatment.',
+        ),
+      ),
+    ]);
+  }
+
   Widget quality(HealthInsights d, HealthInsightsViewModel vm) {
     final weekReadings = d.readings
         .where((r) => !r.recordedAt.isBefore(d.start))
@@ -527,7 +541,7 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
     final dates = batches.keys.toList()..sort((a, b) => b.compareTo(a));
     return list([
       title('Understand your data'),
-      card(ReportExplanationBody(vm.explainQuality(d))),
+      card(reportExplanation(vm, vm.explainQuality(d))),
       card(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -690,7 +704,7 @@ class _HealthInsightsViewState extends State<HealthInsightsView>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           title(p.planName),
-          ReportExplanationBody(vm.explainRecovery(p)),
+          reportExplanation(vm, vm.explainRecovery(p)),
           Text(
             '${p.checkIns.length} symptom check-ins · ${p.sessions.length} completed sessions',
           ),

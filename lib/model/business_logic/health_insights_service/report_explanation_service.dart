@@ -1,3 +1,4 @@
+import 'package:physical_treatment_and_health_support_system/core/constants/app_constants.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/anomaly_event.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/enums.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/forecast.dart';
@@ -26,9 +27,19 @@ class ReportExplanationService {
       '${partial ? 'Incomplete days limit conclusions about total intake.' : 'Main-meal coverage is complete for elapsed days; snacks and portions may still be missing.'} '
       '${d.notices.isEmpty ? '' : 'Some records could not be loaded; read the data notices before interpreting this report. '}'
       '${d.includesDemo && d.demoCount > 0 ? 'Synthetic presentation records are included, so this is a demonstration rather than a personal health conclusion.' : ''}',
-      changed > 0
-          ? 'Review the changed meals below and compare food choices and portions with the meal simulator. ${partial ? 'Complete missing meal logs before judging daily intake.' : 'Keep recording actual portions.'}'
-          : 'Keep recording actual meals and prescribed exercise. ${partial ? 'Complete missing meal logs before comparing daily totals.' : 'Review the next week using the same recording routine.'}',
+      d.foodGuidance?.nextMealSuggestion ??
+          (compared.isEmpty
+              ? 'The available meals do not support a specific change this week.'
+              : 'For your next meal, use the portions from your current suitable plan when serving the food. This gives you a consistent starting point when meals vary from week to week.'),
+      guidanceTopic: !d.comparison.plansAvailable
+          ? null
+          : d.loggedDays == 0 || (partial && compared.isEmpty)
+          ? ReportGuidanceTopic.weeklyLogs
+          : compared.isEmpty
+          ? ReportGuidanceTopic.weeklyComparison
+          : changed > 0
+          ? ReportGuidanceTopic.weeklyDifferences
+          : ReportGuidanceTopic.weeklyRoutine,
     );
   }
 
@@ -47,8 +58,15 @@ class ReportExplanationService {
           meals.isEmpty
               ? 'Save a plan before the meal and log what you eat to enable a fair comparison.'
               : changed > 0
-              ? 'Open the supporting meal records and use the meal simulator to review the differences.'
+              ? d.foodGuidance?.nextMealSuggestion ?? 'Use the portions in your current suitable meal plan as a guide when serving the next similar meal. The recorded differences alone do not establish a need to eat less.'
               : 'Continue checking portions and recording what you actually eat.',
+          guidanceTopic: !d.comparison.plansAvailable
+              ? null
+              : meals.isEmpty
+              ? ReportGuidanceTopic.weeklyComparison
+              : changed > 0
+              ? ReportGuidanceTopic.weeklyDifferences
+              : ReportGuidanceTopic.weeklyRoutine,
         );
       case 'Previous period comparison':
         final prior = d.comparison.previousMeals
@@ -80,6 +98,9 @@ class ReportExplanationService {
               : 'A smaller share of comparable meals was close to plan.',
           f.text,
           'Compare the supporting meals in both periods and check recording completeness before attributing the change to your habits.',
+          guidanceTopic: delta == null
+              ? null
+              : ReportGuidanceTopic.compareWeeks,
         );
       case 'Recorded nutrition':
         return ReportExplanation(
@@ -87,7 +108,10 @@ class ReportExplanationService {
               ? 'The recorded averages may understate your actual daily intake.'
               : 'These averages describe logged days, rather than the whole week.',
           f.text,
-          'Record all meals, snacks and actual portions. Compare complete days with your saved plan before changing food amounts.',
+          d.foodGuidance?.nextMealSuggestion ?? 'Use the portions in your current suitable meal plan as a guide when serving the next similar meal. The recorded differences alone do not establish a need to eat less.',
+          guidanceTopic: d.completeMealDays < d.elapsedDays
+              ? ReportGuidanceTopic.mealLogging
+              : ReportGuidanceTopic.nutritionReview,
         );
       case 'Treatment activity':
         return ReportExplanation(
@@ -96,6 +120,7 @@ class ReportExplanationService {
               : 'Exercise activity was recorded, but session counts alone cannot establish recovery.',
           f.text,
           'Follow your assigned exercise schedule and record completed sessions and symptoms. Review difficulties with your care team before increasing exercise.',
+          guidanceTopic: ReportGuidanceTopic.exerciseHistory,
         );
       case 'A useful next step':
       case 'Keep the useful habit':
@@ -104,7 +129,10 @@ class ReportExplanationService {
               ? 'Meal differences give you a specific habit to review.'
               : 'Keep the recording habit that supports useful comparisons.',
           f.text,
-          'Use the supporting dates to review individual meals and choose one practical logging or portion-checking habit for next week.',
+          d.foodGuidance?.nextMealSuggestion ?? 'Use the portions in your current suitable meal plan as a guide when serving the next similar meal. The recorded differences alone do not establish a need to eat less.',
+          guidanceTopic: f.title == 'A useful next step'
+              ? ReportGuidanceTopic.diet
+              : ReportGuidanceTopic.mealLogging,
         );
       default:
         return ReportExplanation(
@@ -112,6 +140,13 @@ class ReportExplanationService {
               'This comparison describes recorded ${f.title.toLowerCase()} in the two periods; measurement conditions and coverage affect its interpretation.',
           f.text,
           'Keep recording under comparable conditions and check the supporting dates and reading sources. Discuss a persistent change with your care team.',
+          guidanceTopic: f.title.startsWith('Systolic blood pressure')
+              ? ReportGuidanceTopic.bloodPressure
+              : f.title.startsWith(MetricType.bloodGlucose.label)
+              ? ReportGuidanceTopic.bloodGlucose
+              : f.title == MetricType.bodyWeight.label
+              ? ReportGuidanceTopic.weight
+              : ReportGuidanceTopic.readingHistory,
         );
     }
   }
@@ -138,7 +173,10 @@ class ReportExplanationService {
           '${d.invalidReadings} invalid readings were excluded from the loaded history. '
           '${d.lastSync == null ? 'No successful source sync time is saved.' : 'A saved sync time confirms a source check, not that every watch measurement was imported.'} '
           '${d.notices.isEmpty ? '' : 'Retrieval notices mean the loaded history may be incomplete.'}',
-      'Review missing dates in Data quality and use Import from watch in Tracking to check for new saved readings. Keep reading conditions and sources consistent; additional readings do not guarantee forecast accuracy.',
+      'If a reading is unexpected, confirm it using your usual reliable device under comparable conditions. That helps distinguish a lasting change from differences in timing or equipment before you change your routine.',
+      guidanceTopic: missing.isNotEmpty
+          ? ReportGuidanceTopic.readingCoverage
+          : ReportGuidanceTopic.readingHistory,
     );
   }
 
@@ -148,7 +186,8 @@ class ReportExplanationService {
       return ReportExplanation(
         'There are too few symptom check-ins to describe a change.',
         '${checks.length} symptom check-ins and ${p.sessions.length} completed sessions are available for this plan. Exercise completion and posture results do not establish symptom recovery.',
-        'Add check-ins on different days for this same plan, recording pain, stiffness and difficulty. Continue following your assigned plan.',
+        'Follow the exercise level in your assigned plan. If an activity repeatedly feels harder or more painful, discuss that specific movement with your care team before progressing. A single check-in cannot establish that you are ready for more.',
+        guidanceTopic: ReportGuidanceTopic.recoveryCheckIns,
       );
     }
     final first = checks.first,
@@ -177,23 +216,34 @@ class ReportExplanationService {
       worse
           ? 'Review the increase with your care team before increasing exercise. Note which activities felt difficult in your next check-in.'
           : 'Continue symptom check-ins and follow your assigned exercise plan. Share persistent difficulties with your care team; lower scores alone are not a reason to advance treatment.',
+      guidanceTopic: worse
+          ? ReportGuidanceTopic.recoveryChanges
+          : ReportGuidanceTopic.recoveryCheckIns,
     );
   }
 
-  ReportExplanation health(HealthAnalysis? a, List<AnomalyEvent> anomalies) {
-    final high = anomalies.any((e) => e.isHighSeverity());
+  ReportExplanation health(
+    HealthAnalysis? a,
+    List<AnomalyEvent> anomalies, {
+    bool refreshFailed = false,
+  }) {
+    final factors = a?.factors() ?? <ScoreFactor>[];
+    factors.sort((x, y) => x.subScore.compareTo(y.subScore));
+    final focus = a?.healthScore == null ? null : factors.firstOrNull;
+    final (suggestion, actions) = _healthActions(
+      a,
+      anomalies,
+      focus,
+      refreshFailed: refreshFailed,
+    );
     if (a == null) {
       return ReportExplanation(
         'A health conclusion is not available yet.',
         'No saved health analysis is available to interpret.',
-        high
-            ? 'Review the high-severity reading alerts and follow their advice to consult a health professional.'
-            : 'Record your readings, meals and exercise, then refresh the report.',
+        suggestion,
+        actions: actions,
       );
     }
-    final factors = a.factors()
-      ..sort((x, y) => x.subScore.compareTo(y.subScore));
-    final focus = factors.firstOrNull;
     return ReportExplanation(
       a.healthScore == null
           ? 'There is not enough evidence to calculate the Health Score.'
@@ -201,33 +251,147 @@ class ReportExplanationService {
       '${a.summaryText ?? 'The score summarises available readings, meals and recorded exercise.'} '
       '${focus == null ? '' : '${focus.label} has the lowest available factor score (${focus.subScore}/100). ${focus.note} '}'
       '${anomalies.isEmpty ? 'An empty alert list does not establish that all readings are healthy.' : '${anomalies.length} saved alerts appear in the recent history; inspect their dates and explanations.'}',
-      high
-          ? 'Review the high-severity reading alerts and follow their advice to consult a health professional.'
-          : a.healthScore == null
-          ? 'Complete the missing records${a.missingData.isEmpty ? '' : ': ${a.missingData.join(', ')}'} and refresh the report.'
-          : 'Review ${focus?.label.toLowerCase() ?? 'the contributing factors'} and its supporting records first. Keep logging consistently and follow your existing care plan.',
+      suggestion,
+      actions: actions,
     );
   }
 
-  ReportExplanation risk(ConditionRisk r) => ReportExplanation(
-    r.withheld || r.risk == null
-        ? 'A risk indication for ${r.conditionName} is not available.'
-        : 'The model indicates ${r.risk!.toLowerCase()} risk for ${r.conditionName}.',
-    r.withheld || r.risk == null
-        ? r.message ?? 'Required readings are missing.'
-        : '${r.topFactors.isEmpty ? 'No contributing factors were supplied.' : 'Main contributing factors: ${r.topFactors.join('; ')}.'} This is a model indication, not a diagnosis.',
-    r.withheld || r.risk == null
-        ? 'Record the required measurements and refresh this report.'
-        : r.risk == 'High'
-        ? 'Discuss this indication and its supporting readings with your care team.'
-        : 'Continue monitoring as advised and review changes with your care team.',
-  );
+  (String, List<ReportAction>) _healthActions(
+    HealthAnalysis? analysis,
+    List<AnomalyEvent> anomalies,
+    ScoreFactor? focus, {
+    required bool refreshFailed,
+  }) {
+    final flaggedMetrics = anomalies
+        .where((event) => event.isHighSeverity())
+        .map((event) => event.metricType.label.toLowerCase())
+        .toSet();
+    if (flaggedMetrics.isNotEmpty) {
+      return (
+        'Review the high-severity alerts for ${flaggedMetrics.join(', ')} and follow their advice to consult a health professional.',
+        const [
+          ReportAction(
+            'Find the flagged readings',
+            'Open Readings that need attention below. Check the recorded values and dates, then find the matching readings and their sources in Tracking.',
+          ),
+          ReportAction(
+            'Share the context with your care team',
+            'Bring the readings, when they were taken, the device you used and any symptoms you noticed. Ask which readings to keep monitoring and when to seek help.',
+          ),
+        ],
+      );
+    }
+    if (refreshFailed) {
+      return (
+        'Check your saved records and try refreshing the report again.',
+        const [
+          ReportAction(
+            'Check the latest entries in Tracking',
+            'Look for the most recent reading and confirm its date and source. If it is already there, pull down to refresh this report when your connection is available.',
+          ),
+        ],
+      );
+    }
+    if (analysis?.healthScore == null) {
+      final missing = analysis?.missingData ?? const <String>[];
+      return (
+        missing.isEmpty
+            ? 'Check that your recent readings, meals and completed sessions are recorded.'
+            : 'The report still needs ${missing.join(' and ')}.',
+        const [
+          ReportAction(
+            'Check readings in Tracking',
+            'Save measurements you take as part of your usual care routine. Include the reading time and, for glucose, its timing relative to a meal.',
+            guidanceTopic: ReportGuidanceTopic.missingRecords,
+          ),
+          ReportAction(
+            'Fill in missing days as you go',
+            'Log what you actually ate and the sessions you completed on their actual dates. Pull down to refresh this report after new records are saved.',
+          ),
+        ],
+      );
+    }
+    final first = switch (focus?.key) {
+      'blood_pressure' => ReportAction(
+        'Review blood pressure readings in Tracking',
+        _measurementTip(MetricType.bloodPressure),
+        guidanceTopic: ReportGuidanceTopic.bloodPressure,
+      ),
+      'glycaemic' => ReportAction(
+        'Check glucose timing in Tracking',
+        _measurementTip(MetricType.bloodGlucose),
+        guidanceTopic: ReportGuidanceTopic.bloodGlucose,
+      ),
+      'bmi' => ReportAction(
+        'Check your height and weight',
+        'Confirm your height in Profile. ${_measurementTip(MetricType.bodyWeight)} Discuss any unexpected weight changes with your care team.',
+        guidanceTopic: ReportGuidanceTopic.weight,
+      ),
+      'activity' => const ReportAction(
+        'Review your completed sessions',
+        'Check which assigned sessions you completed and use the Recovery diary to record pain, stiffness or difficulty. Discuss recurring difficulties before increasing exercise.',
+        guidanceTopic: ReportGuidanceTopic.activity,
+      ),
+      'diet' => const ReportAction(
+        'Review one logged meal',
+        'In Diet review, check the foods and portions you logged. If you saved a plan, open Plan comparison to see what differed. Add missing meals or snacks before comparing daily totals.',
+        guidanceTopic: ReportGuidanceTopic.diet,
+      ),
+      _ => const ReportAction(
+        'Check the records behind the score',
+        'Review your recent reading dates in Tracking and confirm that your meal and completed session logs are up to date.',
+        guidanceTopic: ReportGuidanceTopic.scoreRecords,
+      ),
+    };
+    return (
+      focus == null
+          ? 'Start by reviewing the records used for this score.'
+          : 'Start with ${focus.label.toLowerCase()} and check the records behind its score.',
+      [
+        first,
+        const ReportAction(
+          'Review the pattern over time',
+          'Keep your usual care routine and refresh after adding new records. Use the Score trend and the underlying readings to discuss persistent changes with your care team.',
+        ),
+      ],
+    );
+  }
+
+  String _measurementTip(MetricType metric) => switch (metric) {
+    MetricType.bloodPressure =>
+      'For home readings, use a validated upper-arm cuff. Sit quietly for five minutes and support your arm at heart level. Save both numbers with the time of measurement.',
+    MetricType.bloodGlucose =>
+      'Follow the testing method and schedule from your care team. Mark each reading as fasting, after a meal or at another time so you can compare readings taken under similar conditions.',
+    MetricType.bodyWeight =>
+      'When you track weight, use the same scale at about the same time of day and record the actual measurement date.',
+  };
+
+  ReportExplanation risk(ConditionRisk r) {
+    if (r.withheld || r.risk == null) {
+      final metric = r.requiredMetric;
+      return ReportExplanation(
+        'A risk indication for ${r.conditionName} is not available.',
+        r.message ?? 'The report could not calculate a risk indication.',
+        metric == null
+            ? 'Use your existing care plan and ask your care team what to monitor for this condition.'
+            : 'Record ${metric.label.toLowerCase()} in Tracking when you next measure it, then refresh the report. ${_measurementTip(metric)}',
+      );
+    }
+    return ReportExplanation(
+      'The model indicates ${r.risk!.toLowerCase()} risk for ${r.conditionName}.',
+      '${r.topFactors.isEmpty ? 'No contributing factors were supplied.' : 'Main contributing factors: ${r.topFactors.join('; ')}.'} This is a model indication, not a diagnosis.',
+      r.risk == 'High'
+          ? 'Bring the recent measured readings and the factors listed here to your care team. Ask which readings to monitor and when to contact them about a change.'
+          : 'Keep following your monitoring schedule. If the indication changes, check the dates and types of readings behind it and discuss any persistent change with your care team.',
+    );
+  }
 
   ReportExplanation forecast(
     MetricType metric,
     Forecast? f, {
     bool stale = false,
     bool insufficient = false,
+    int? readingCount,
   }) {
     final points =
         f
@@ -239,10 +403,13 @@ class ReportExplanationService {
         <ForecastPoint>[];
     points.sort((a, b) => a.date.compareTo(b.date));
     if (f == null || f.isWithheld() || insufficient || points.isEmpty) {
-      return const ReportExplanation(
+      final coverage = insufficient && readingCount != null
+          ? 'The report loaded $readingCount of the ${AppConstants.forecastMinReadings} ${metric.label.toLowerCase()} readings needed to request a forecast. '
+          : '';
+      return ReportExplanation(
         'There is no usable forecast to interpret.',
-        'Insufficient or unavailable forecast data prevents a supported prediction. Missing values are unknown.',
-        'Keep recording measurements consistently and refresh when more history is available.',
+        '${coverage}Missing or unavailable measurements limit what the report can predict.',
+        '${_measurementTip(metric)} ${coverage.isEmpty ? 'Check the saved entries in Tracking and pull down to try the forecast again.' : 'Keep your usual monitoring routine and refresh after more readings are available.'}',
       );
     }
     final first = points.first, last = points.last;
@@ -259,7 +426,7 @@ class ReportExplanationService {
     return ReportExplanation(
       '${stale ? 'The last saved forecast' : 'The forecast'} projects $direction in ${name.toLowerCase()} across its predicted dates.',
       'Predicted values run from ${first.value.toStringAsFixed(1)} to ${last.value.toStringAsFixed(1)} ${metric.unit}; the final prediction band is ${last.lower.toStringAsFixed(1)}-${last.upper.toStringAsFixed(1)} ${metric.unit}. The band reflects uncertainty. ${stale ? 'This forecast could not be refreshed. ' : ''}A projected direction alone does not establish improvement or worsening.',
-      'Compare future measured readings with the projection. ${stale ? 'Refresh to request an updated forecast. ' : ''}Use measured readings and care-team advice when making health decisions.',
+      '${_measurementTip(metric)} Compare measured readings on the predicted dates with the chart. ${stale ? 'Pull down to refresh the saved forecast. ' : ''}Discuss persistent changes in your measured readings with your care team.',
     );
   }
 }

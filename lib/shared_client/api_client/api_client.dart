@@ -17,6 +17,7 @@ class ApiClient {
   String baseUrl;
   final String? Function() _token;
   final http.Client _http;
+  bool get hasAccessToken => _token()?.trim().isNotEmpty == true;
 
   ApiClient({
     required this.baseUrl,

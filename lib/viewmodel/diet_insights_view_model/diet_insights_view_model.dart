@@ -1,5 +1,7 @@
 import 'package:physical_treatment_and_health_support_system/model/business_logic/diet_insights_service/diet_insights_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/diet_insights_service/plan_comparison_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_guidance_service.dart';
+import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/personal_context.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/risk_assessment_service/risk_assessment_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/suitability_service/suitability_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/biometric_reading.dart';
@@ -7,11 +9,13 @@ import 'package:physical_treatment_and_health_support_system/model/entity/diet_i
 import 'package:physical_treatment_and_health_support_system/model/entity/diet_plan.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/health_profile.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/meal_log.dart';
+import 'package:physical_treatment_and_health_support_system/model/entity/personalised_review.dart';
 import 'package:physical_treatment_and_health_support_system/model/entity/safety_limit.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/auth_repository/i_auth_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/biometric_repository/i_biometric_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/repository/meal_repository/i_meal_repository.dart';
 import 'package:physical_treatment_and_health_support_system/model/result.dart';
+import 'package:physical_treatment_and_health_support_system/shared_client/api_client/api_client.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/base_view_model.dart';
 
 class DietInsightsViewModel extends BaseViewModel {
@@ -24,6 +28,9 @@ class DietInsightsViewModel extends BaseViewModel {
   int _generation = 0;
   late DateTime selectedWeek;
   DietInsights? insights;
+  GuidanceSession guidance = GuidanceSession();
+  final _personalCache = PersonalReviewCache();
+  PersonalReviewInput? _personalInput;
   List<String> notices = const [];
   DietInsightsViewModel(
     this._meals,
@@ -53,6 +60,21 @@ class DietInsightsViewModel extends BaseViewModel {
     }
   }
 
+  Future<PersonalisedReview?>? personalisedReview(
+    ApiClient? api, {
+    DateTime? focusDate,
+  }) {
+    final now = _now();
+    final input = _personalInput?.forRequest(now, focusDate: focusDate);
+    if (api == null || input == null || isDisposed) return null;
+    return _personalCache.get(api, _auth, input, now);
+  }
+
+  void invalidatePersonalisedReview() {
+    _personalCache.invalidate();
+    notifyListeners();
+  }
+
   Future<void> load({DateTime? week}) async {
     final now = _now();
     final selected = DietInsightsService.monday(week ?? selectedWeek);
@@ -60,6 +82,10 @@ class DietInsightsViewModel extends BaseViewModel {
     final request = ++_generation;
     selectedWeek = selected;
     insights = null;
+    _personalInput = null;
+    _personalCache.invalidate(reuseAccepted: true);
+    guidance.close();
+    guidance = GuidanceSession();
     notices = const [];
     setError(null);
     setLoading(true);
@@ -93,7 +119,10 @@ class DietInsightsViewModel extends BaseViewModel {
       // A response started for a previous session must never be displayed after an account change.
       final current = (await _auth.currentAccount()).dataOrNull;
       if (isDisposed || request != _generation) return;
-      if (current?.accountId != account.accountId) {
+      final profile = results[2] as Result<ProfileSnapshot>;
+      if (current?.accountId != account.accountId ||
+          (profile.dataOrNull != null &&
+              profile.dataOrNull!.accountId != account.accountId)) {
         setError('Your session changed. Open the review again.');
         return;
       }
@@ -103,7 +132,6 @@ class DietInsightsViewModel extends BaseViewModel {
         return;
       }
       final readings = results[1] as Result<List<BiometricReading>>;
-      final profile = results[2] as Result<ProfileSnapshot>;
       final context = profile.dataOrNull == null
           ? DietContext(limit: SafetyLimit.mostRestrictive(), failSafe: true)
           : DietContext.from(profile.dataOrNull!);
@@ -142,6 +170,14 @@ class DietInsightsViewModel extends BaseViewModel {
             ? 'Readings unavailable. Retry when your connection is restored.'
             : null,
       );
+      _personalInput = PersonalContext.diet(
+        accountId: account.accountId,
+        start: selected,
+        asOf: now,
+        meals: meals.dataOrNull!,
+        plans: savedPlans.dataOrNull,
+        profile: profile.dataOrNull,
+      );
     } catch (_) {
       if (!isDisposed && request == _generation) {
         setError('Unable to load your diet review. Please try again.');
@@ -149,5 +185,12 @@ class DietInsightsViewModel extends BaseViewModel {
     } finally {
       if (!isDisposed && request == _generation) setLoading(false);
     }
+  }
+
+  @override
+  void dispose() {
+    _personalCache.invalidate();
+    guidance.close();
+    super.dispose();
   }
 }
