@@ -240,12 +240,19 @@ class PersonalContext {
     ),
   };
 
-  static SafetyLimit? _currentLimit(ProfileSnapshot? snapshot, HealthProfile? profile) {
+  static SafetyLimit? _currentLimit(
+    ProfileSnapshot? snapshot,
+    HealthProfile? profile,
+  ) {
     final limit = snapshot?.safetyLimit;
-    return snapshot?.status == ProfileStatus.complete && profile != null && limit != null &&
-        limit.isCurrent && limit.safetyLimitId != SafetyLimit.failSafeId &&
-        limit.profileId == profile.profileId
-        ? limit : null;
+    return snapshot?.status == ProfileStatus.complete &&
+            profile != null &&
+            limit != null &&
+            limit.isCurrent &&
+            limit.safetyLimitId != SafetyLimit.failSafeId &&
+            limit.profileId == profile.profileId
+        ? limit
+        : null;
   }
 
   static String _readingSource(BiometricReading reading) {
@@ -392,11 +399,12 @@ class PersonalContext {
       end: end,
       context: {
         'as_of': _localTime(asOf),
-        if (profileData != null) 'profile': {
-          ..._healthProfile(profileData),
-          if (limit != null && _isWithin(limit.dailySodiumLimitMg, 1, 4000))
-            'daily_sodium_limit_mg': limit.dailySodiumLimitMg,
-        },
+        if (profileData != null)
+          'profile': {
+            ..._healthProfile(profileData),
+            if (limit != null && _isWithin(limit.dailySodiumLimitMg, 1, 4000))
+              'daily_sodium_limit_mg': limit.dailySodiumLimitMg,
+          },
         'readings': [
           for (final reading in realReadings)
             {
@@ -490,6 +498,12 @@ class PersonalContext {
         ? _shiftDay(end, 1).subtract(const Duration(microseconds: 1))
         : asOf;
     final ownedLogs = _ownedMeals(accountId, meals, firstDay, until);
+    final actualLogs = ownedLogs
+        .where((meal) => !HealthInsightsService.demoMeal(meal))
+        .toList();
+    final actualPlans = plans
+        ?.where((plan) => !plan.modelVersion.startsWith('presentation-demo'))
+        .toList();
     final healthProfile = profile?.status == ProfileStatus.complete
         ? _profileFor(accountId, profile)
         : null;
@@ -500,8 +514,8 @@ class PersonalContext {
           _shiftDay(firstDay, index),
           asOf,
           today,
-          ownedLogs,
-          plans,
+          actualLogs,
+          actualPlans,
           accountId,
         ),
     ];
@@ -559,7 +573,7 @@ class PersonalContext {
     for (final meal in logs) {
       occupiedSlots.add(meal.mealType);
       if (meal.plannedMealId case final linked?) linkedPlanRows.add(linked);
-      if (HealthInsightsService.demoMeal(meal) || meal.items.isEmpty) {
+      if (meal.items.isEmpty) {
         logsLoaded = false;
         continue;
       }
@@ -588,45 +602,41 @@ class PersonalContext {
     final plan = PlanComparisonService.selectPlan(plans ?? [], accountId, day);
     var plansLoaded = plans != null;
     final planned = <Map<String, Object?>>[];
-    if (plan?.modelVersion.startsWith('presentation-demo') == true) {
-      plansLoaded = false;
-    } else {
-      final rows = {
-        for (final row in plan?.mealsFor(day) ?? const <PlannedMeal>[])
-          row.plannedMealId: row,
-      }.values;
-      final linkedSlots = rows
-          .where(
-            (row) => linkedPlanRows.contains(row.plannedMealId) || row.isLogged,
-          )
-          .map((row) => row.mealSlot)
-          .toSet();
-      for (final row in rows) {
-        if (planned.length >= 100 || !_validPortion(row.portionSizeG)) {
-          plansLoaded = false;
-          continue;
-        }
-        final deadline = DietPlannerService.deadlineOf(row.mealSlot, day);
-        final loggedSlot =
-            occupiedSlots.contains(row.mealSlot) ||
-            linkedSlots.contains(row.mealSlot);
-        planned.add({
-          'slot': row.mealSlot.db,
-          'food_key': _foodCode.hasMatch(row.food.foodKey)
-              ? row.food.foodKey
-              : null,
-          'portion_g': row.portionSizeG,
-          'record_id': planned.length,
-          // Planned meals store a day and slot. A same-day snack has no saved
-          // time or default cutoff, so it remains visible without assuming it
-          // will be eaten later.
-          'upcoming':
-              !loggedSlot &&
-              (day.isAfter(today) ||
-                  (day == today && deadline != null && deadline.isAfter(asOf))),
-          'is_logged': loggedSlot,
-        });
+    final rows = {
+      for (final row in plan?.mealsFor(day) ?? const <PlannedMeal>[])
+        row.plannedMealId: row,
+    }.values;
+    final linkedSlots = rows
+        .where(
+          (row) => linkedPlanRows.contains(row.plannedMealId) || row.isLogged,
+        )
+        .map((row) => row.mealSlot)
+        .toSet();
+    for (final row in rows) {
+      if (planned.length >= 100 || !_validPortion(row.portionSizeG)) {
+        plansLoaded = false;
+        continue;
       }
+      final deadline = DietPlannerService.deadlineOf(row.mealSlot, day);
+      final loggedSlot =
+          occupiedSlots.contains(row.mealSlot) ||
+          linkedSlots.contains(row.mealSlot);
+      planned.add({
+        'slot': row.mealSlot.db,
+        'food_key': _foodCode.hasMatch(row.food.foodKey)
+            ? row.food.foodKey
+            : null,
+        'portion_g': row.portionSizeG,
+        'record_id': planned.length,
+        // Planned meals store a day and slot. A same-day snack has no saved
+        // time or default cutoff, so it remains visible without assuming it
+        // will be eaten later.
+        'upcoming':
+            !loggedSlot &&
+            (day.isAfter(today) ||
+                (day == today && deadline != null && deadline.isAfter(asOf))),
+        'is_logged': loggedSlot,
+      });
     }
     return {
       'date': _date(day),

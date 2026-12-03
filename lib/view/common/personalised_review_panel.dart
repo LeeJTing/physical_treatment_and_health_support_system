@@ -225,7 +225,7 @@ class _Projection extends StatelessWidget {
     tilePadding: EdgeInsets.zero,
     initiallyExpanded: true,
     title: Text('Daily nutrition projection · ${DateFormat('d MMM').format(projection.day)}'),
-    subtitle: const Text('Logged portions and plan estimates'),
+    subtitle: const Text('Estimated nutrients from food already logged plus meals still planned for this day.'),
     expandedCrossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (onSelectDay != null)
@@ -237,17 +237,30 @@ class _Projection extends StatelessWidget {
       for (final note in projection.notes) _line(note),
       _foods('Already logged', projection.logged),
       _foods('Upcoming planned meals', projection.planned),
-      const Text('Projected daily intake', style: TextStyle(fontWeight: FontWeight.w700)),
+      Text(
+        projection.nutrients.any((row) => row.projected != null)
+            ? 'Projected daily intake'
+            : 'Daily nutrient summary',
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      if (!projection.nutrients.any((row) => row.projected != null))
+        _line('There is no full-day estimate for this date.'),
       const SizedBox(height: 4),
-      for (final row in projection.nutrients)
+      for (final row in projection.nutrients.where((row) =>
+          row.logged != null || row.planned != null || row.projected != null || row.target != null))
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(row.metric, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('Logged ${_amount(row.logged, row.unit)} · Planned ${_amount(row.planned, row.unit)}'),
-              Text('Projected ${_amount(row.projected, row.unit)}'),
+              if (row.logged != null || row.planned != null)
+                Text([
+                  if (row.logged != null) 'Logged ${_amount(row.logged, row.unit)}',
+                  if (row.planned != null) 'Remaining plan ${_amount(row.planned, row.unit)}',
+                ].join(' · ')),
+              if (row.projected != null)
+                Text('Projected ${_amount(row.projected, row.unit)}'),
               if (row.target != null)
                 Text('${switch (row.targetKind) {
                   'maximum' => 'Daily limit',

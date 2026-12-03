@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:physical_treatment_and_health_support_system/view/health_report_view/high_alert_view.dart';
 
 import 'package:physical_treatment_and_health_support_system/viewmodel/ui_state.dart';
 import 'package:physical_treatment_and_health_support_system/core/constants/app_constants.dart';
@@ -510,17 +511,16 @@ class _NotificationViewState extends State<NotificationView>
   /// Opens one entry: an alert shows its full explanation (C9) and, at High, the advice to consult
   /// a healthcare professional (FR600_012); then it is marked read (FR600_016).
   Future<void> _open(NotificationLog n, NotificationViewModel vm) async {
-    if (n.isAlert) {
+    if (n.isAlert && n.severity == Severity.high) {
+      await HighAlertView.show(context, n.messageBody);
+    } else if (n.isAlert) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(n.severity == Severity.high ? 'Health alert' : 'Health note'),
+          title: const Text('Health note'),
           content: SingleChildScrollView(
             child: Text(
-              n.severity == Severity.high &&
-                      !n.messageBody.contains(Messages.consultProfessional)
-                  ? '${n.messageBody}\n\n${Messages.consultProfessional}'
-                  : n.messageBody,
+              n.messageBody,
               style: const TextStyle(fontSize: 16, height: 1.4),
             ),
           ),

@@ -10,7 +10,6 @@ import 'package:physical_treatment_and_health_support_system/model/entity/enums.
 import 'package:physical_treatment_and_health_support_system/model/entity/health_analysis.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/trend_chart.dart';
 import 'package:physical_treatment_and_health_support_system/view/common/user_guide.dart';
-import 'package:physical_treatment_and_health_support_system/view/health_report_view/high_alert_view.dart';
 import 'package:physical_treatment_and_health_support_system/view/health_report_view/health_report_step_help.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/analysis_view_model/analysis_view_model.dart';
 
@@ -37,9 +36,9 @@ class _HealthReportViewState extends State<HealthReportView> {
     final vm = context.read<AnalysisViewModel>();
     await vm.loadAnalysis();
     if (!mounted) return;
-    final high = vm.takeHighAlert();
-    if (high != null) await HighAlertView.show(context, high); // A3
-    if (mounted) await showGuideOnce(context, Guides.healthReport); // first visit only
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      await showGuideOnce(context, Guides.healthReport); // first visit only
+    }
   }
 
   @override

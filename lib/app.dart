@@ -34,6 +34,7 @@ import 'package:physical_treatment_and_health_support_system/view/treatment_view
 import 'package:physical_treatment_and_health_support_system/viewmodel/treatment_view_model/treatment_view_model.dart';
 import 'package:physical_treatment_and_health_support_system/l10n/l10n.dart';
 import 'package:physical_treatment_and_health_support_system/view/health_report_view/health_report_view.dart';
+import 'package:physical_treatment_and_health_support_system/view/health_report_view/high_alert_view.dart';
 import 'package:physical_treatment_and_health_support_system/view/monitoring_view/monitoring_view.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/analysis_view_model/analysis_view_model.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/monitoring_view_model/monitoring_view_model.dart';
@@ -222,16 +223,17 @@ class MainApp extends StatelessWidget {
           ),
           Routes.healthReport: (_) => ChangeNotifierProvider(
             create: _analysis,
-            child: const HealthReportView(),
+            child: const HighAlertPresenter(child: HealthReportView()),
           ),
           Routes.monitoring: (_) => MultiProvider(
             providers: [
               ChangeNotifierProvider(create: _analysis),
               ChangeNotifierProvider(
-                create: (c) => MonitoringViewModel(c.read(), c.read(), c.read(), c.read(), c.read()),
+                create: (c) => MonitoringViewModel(c.read(), c.read(), c.read(), c.read(), c.read())
+                  ..onReadingsImported = c.read<AnalysisViewModel>().analyseImportedReadings,
               ),
             ],
-            child: const MonitoringView(standalone: true),
+            child: const HighAlertPresenter(child: MonitoringView(standalone: true)),
           ),
           Routes.serverSettings: (_) => ChangeNotifierProvider(
             create: (c) => ServerSettingsViewModel(c.read()),
