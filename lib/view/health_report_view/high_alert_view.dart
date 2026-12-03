@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import 'package:physical_treatment_and_health_support_system/core/constants/app_constants.dart';
-import 'package:physical_treatment_and_health_support_system/model/entity/anomaly_event.dart';
+import 'package:physical_treatment_and_health_support_system/viewmodel/analysis_view_model/analysis_view_model.dart';
 
 /// Full-screen warning for a High severity anomaly (UC600 A3, C8: red full screen; FR600_010),
 /// with the advice to consult a healthcare professional (FR600_012, M3).
 class HighAlertView extends StatelessWidget {
-  final AnomalyEvent alert;
-  const HighAlertView({super.key, required this.alert});
+  final String explanation;
+  const HighAlertView({super.key, required this.explanation});
 
-  static Future<void> show(BuildContext context, AnomalyEvent a) => Navigator.of(context).push(
-    MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => HighAlertView(alert: a)),
+  static Future<void> show(BuildContext context, String explanation) => Navigator.of(context).push(
+    MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => HighAlertView(explanation: explanation)),
   );
 
   @override
@@ -42,7 +43,7 @@ class HighAlertView extends StatelessWidget {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      alert.explanationText,
+                      explanation,
                       style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.45),
                     ),
                   ],
@@ -67,4 +68,59 @@ class HighAlertView extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Presents pending alerts while the app is open, including outside Health Report.
+class HighAlertPresenter extends StatefulWidget {
+  const HighAlertPresenter({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<HighAlertPresenter> createState() => _HighAlertPresenterState();
+}
+
+class _HighAlertPresenterState extends State<HighAlertPresenter>
+    with WidgetsBindingObserver {
+  bool _presenting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _showPending();
+  }
+
+  Future<void> _showPending() async {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (!mounted || _presenting ||
+        (state != null && state != AppLifecycleState.resumed)) return;
+    final alert = context.read<AnalysisViewModel>().takeHighAlert();
+    if (alert == null) return;
+    _presenting = true;
+    try {
+      await HighAlertView.show(context, alert.explanationText);
+    } finally {
+      _presenting = false;
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.select((AnalysisViewModel vm) => vm.hasHighAlert)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showPending());
+    }
+    return widget.child;
+  }
 }

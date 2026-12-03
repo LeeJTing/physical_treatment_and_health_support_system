@@ -41,6 +41,7 @@ class MonitoringViewModel extends BaseViewModel {
   final LocalNotificationService? _notifications;
   final DateTime Function() _now;
   final VeepooWatchSource watchSource;
+  void Function()? onReadingsImported;
 
   MonitoringViewModel(
     this._repo,
@@ -367,6 +368,7 @@ class MonitoringViewModel extends BaseViewModel {
       await _repo.recordImport(id, at);
       lastSync = at;
       final n = stored.dataOrNull ?? 0;
+      if (n > 0 && !isDisposed && _accountId == id) onReadingsImported?.call();
       if (!quiet || n > 0) {
         _message = n == 0
             ? 'No new readings in Health Connect.'
@@ -418,6 +420,7 @@ class MonitoringViewModel extends BaseViewModel {
         return null;
       }
       final count = result.dataOrNull ?? 0;
+      if (count > 0 && !isDisposed && _accountId == id) onReadingsImported?.call();
       if (!quiet || count > 0) {
         _message = count == 0
             ? 'No new watch readings to import.'

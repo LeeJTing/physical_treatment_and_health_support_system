@@ -14,6 +14,8 @@ void main() {
     env.biometrics.readings.clear();
     final now = DateTime.now();
     final vm = MonitoringViewModel(env.biometrics, HealthConnectService(env.health), env.auth, env.treatments);
+    var analysisRequests = 0;
+    vm.onReadingsImported = () => analysisRequests++;
     addTearDown(vm.dispose);
     await vm.load();
     final history = WatchHistory('KS02 Pro', [
@@ -28,11 +30,13 @@ void main() {
     expect(vm.importing, isFalse);
     expect(env.biometrics.readings, isEmpty);
     expect(await vm.importWatchHistory(history), 2);
+    expect(analysisRequests, 1);
     final saved = env.biometrics.readings.first;
     expect(BiometricReading.fromJson(saved.toJson()).sourceDevice, 'KS02 Pro');
     expect(saved.importedAt, isNotNull);
     expect(BiometricReading.fromJson(saved.toJson()).importedAt, saved.importedAt);
     expect(await vm.importWatchHistory(history), 0);
+    expect(analysisRequests, 1);
     expect(env.biometrics.readings, hasLength(2));
     expect(env.biometrics.readings.first.importedAt, saved.importedAt);
     expect(env.biometrics.sources, isEmpty);

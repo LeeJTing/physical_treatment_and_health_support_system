@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:collection';
+
 import 'package:physical_treatment_and_health_support_system/core/constants/app_constants.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/health_insights_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/health_insights_service/report_explanation_service.dart';
@@ -95,11 +98,19 @@ class AnalysisViewModel extends BaseViewModel {
 
   /// A High severity alert waiting for its full-screen warning (FR600_010); read with
   /// [takeHighAlert].
-  AnomalyEvent? _highAlert;
-  AnomalyEvent? takeHighAlert() {
-    final a = _highAlert;
-    _highAlert = null;
-    return a;
+  final _highAlerts = Queue<AnomalyEvent>();
+  bool get hasHighAlert => _highAlerts.isNotEmpty;
+  AnomalyEvent? takeHighAlert() => hasHighAlert ? _highAlerts.removeFirst() : null;
+
+  bool _importNeedsAnalysis = false;
+
+  void analyseImportedReadings() {
+    if (isDisposed) return;
+    if (running) {
+      _importNeedsAnalysis = true;
+    } else {
+      unawaited(loadAnalysis());
+    }
   }
 
   /// E1/E2 notice shown above the report (M4, M5).
@@ -160,7 +171,6 @@ class AnalysisViewModel extends BaseViewModel {
       }
       final readings = hist.dataOrNull!;
       notice = null;
-      await _forecastAll(id, readings);
       final sessions = (await _treatments.completedSessions(
             id,
             now.subtract(const Duration(days: 30)),
@@ -186,12 +196,13 @@ class AnalysisViewModel extends BaseViewModel {
       if (out case Success(:final data)) {
         analysis = data.analysis;
         baselines = data.baselines;
-        await _repo.saveAnalysis(data.analysis); // once per day (FR400_024)
         current = data.anomalies;
         await _record(data.anomalies, earlier);
+        await _repo.saveAnalysis(data.analysis); // once per day (FR400_024)
       } else {
         notice = Messages.analysisUnavailable; // E2: last forecast and score stay
       }
+      await _forecastAll(id, readings);
       anomalyHistory = (await _repo.anomalies(id, now.subtract(const Duration(days: 30)), now)).dataOrNull ??
           earlier;
       await scoreTrend(trendDays);
@@ -199,6 +210,10 @@ class AnalysisViewModel extends BaseViewModel {
       running = false;
       loaded = true;
       setLoading(false);
+      if (_importNeedsAnalysis) {
+        _importNeedsAnalysis = false;
+        analyseImportedReadings();
+      }
     }
   }
 
@@ -207,9 +222,13 @@ class AnalysisViewModel extends BaseViewModel {
     final seen = earlier.map((a) => a.dedupeKey()).toSet();
     for (final a in found) {
       if (!seen.add(a.dedupeKey())) continue;
-      await _repo.saveAnomaly(a); // FR400_016
+      final saved = await _repo.saveAnomaly(a); // FR400_016
+      if (saved is Failure || isDisposed) continue;
+      if (a.isHighSeverity()) {
+        _highAlerts.addLast(a);
+        notifyListeners();
+      }
       await _alerts?.receiveAnomaly(a); // FR400_017, FR600_009, FR600_013
-      if (a.isHighSeverity()) _highAlert ??= a; // FR600_010
     }
   }
 

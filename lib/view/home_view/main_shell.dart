@@ -5,6 +5,7 @@ import 'package:physical_treatment_and_health_support_system/core/themes/design_
 import 'package:physical_treatment_and_health_support_system/model/business_logic/diet_planner_service/diet_planner_service.dart';
 import 'package:physical_treatment_and_health_support_system/model/business_logic/local_notification_service/local_notification_service.dart';
 import 'package:physical_treatment_and_health_support_system/view/home_view/home_view.dart';
+import 'package:physical_treatment_and_health_support_system/view/health_report_view/high_alert_view.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/home_view_model/home_view_model.dart';
 import 'package:physical_treatment_and_health_support_system/view/profile_view/profile_view.dart';
 import 'package:physical_treatment_and_health_support_system/viewmodel/profile_view_model/profile_view_model.dart';
@@ -109,13 +110,6 @@ class MainShellState extends State<MainShell> with WidgetsBindingObserver {
         ),
         // Jun Ting's modules
         ChangeNotifierProvider(
-          // Health Connect is kept in step all the time the app is open (not only on the
-          // Tracking tab, and without pressing Import readings).
-          create: (c) => MonitoringViewModel(c.read(), c.read(), c.read(), c.read(), c.read())
-            ..startAutoSync(),
-          lazy: false,
-        ),
-        ChangeNotifierProvider(
           create: (c) => AnalysisViewModel(
             c.read(),
             c.read(),
@@ -127,6 +121,13 @@ class MainShellState extends State<MainShell> with WidgetsBindingObserver {
             c.read(),
             c.read(),
           ),
+        ),
+        ChangeNotifierProvider(
+          // Imports continue while the app is open, including outside Tracking.
+          create: (c) => MonitoringViewModel(c.read(), c.read(), c.read(), c.read(), c.read())
+            ..onReadingsImported = c.read<AnalysisViewModel>().analyseImportedReadings
+            ..startAutoSync(),
+          lazy: false,
         ),
         ChangeNotifierProvider(
           // The last two: the diet plan check and its "follow your diet plan" alerts.
@@ -155,7 +156,7 @@ class MainShellState extends State<MainShell> with WidgetsBindingObserver {
           ),
         ),
       ],
-      child: Builder(builder: _scaffold),
+      child: HighAlertPresenter(child: Builder(builder: _scaffold)),
     );
   }
 
